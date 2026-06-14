@@ -35,7 +35,14 @@
       <strong>{{ total_records }}</strong> records analyzed
     </div>
   </div>
-  <div style="display:flex;gap:.75rem;flex-wrap:wrap">
+  <div style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:center">
+    <span id="refresh-indicator" style="font-size:.75rem;font-weight:700;color:var(--cyan);opacity:0;transition:opacity .5s;min-width:120px;text-align:right"></span>
+    <button onclick="pollRefresh()" class="btn-ghost" style="font-size:.8rem;padding:.5rem 1rem">
+      <i class="fa-solid fa-rotate"></i> Refresh Stats
+    </button>
+    <button id="full-refresh-btn" onclick="refreshFullReport()" class="btn-ghost" style="font-size:.8rem;padding:.5rem 1rem;border-color:rgba(168,85,247,.4);color:var(--violet)">
+      <i class="fa-solid fa-wand-magic-sparkles"></i> Regenerate
+    </button>
     <a href="/output/handover_note.md" class="btn-download">
       <i class="fa-solid fa-cloud-arrow-down"></i> Download .md
     </a>
@@ -221,36 +228,80 @@
     <section id="section-charts" class="dash-section">
       <div class="page-header">
         <h2><i class="fa-solid fa-chart-pie"></i> Visualization</h2>
-        <p>Full visual breakdown of incident severity, status, and priority across this shift.</p>
+        <p>Combined incident breakdown — severity, status, and ticket details for this shift.</p>
       </div>
-      <div class="charts-grid-2">
-        <div class="chart-card">
-          <div class="chart-header">
-            <div class="chart-title"><i class="fa-solid fa-circle-half-stroke" style="color:var(--violet)"></i> Severity Breakdown</div>
-            <span class="chart-pill">Donut</span>
+
+      <div class="viz-layout">
+
+        <!-- LEFT: Single combined chart -->
+        <div class="viz-chart-col">
+          <div class="chart-card" style="height:100%">
+            <div class="chart-header">
+              <div class="chart-title"><i class="fa-solid fa-circle-half-stroke" style="color:var(--violet)"></i> Incident Overview</div>
+              <div style="display:flex;gap:.5rem">
+                <button class="viz-tab active" data-chart="donut" onclick="switchChart('donut',this)">Severity</button>
+                <button class="viz-tab" data-chart="status" onclick="switchChart('status',this)">Status</button>
+              </div>
+            </div>
+
+            <!-- Donut chart -->
+            <div id="viz-donut-wrap" class="chart-wrap-tall" style="max-height:320px">
+              <canvas id="vizDonut"></canvas>
+            </div>
+            <!-- Status bar chart (hidden by default) -->
+            <div id="viz-status-wrap" class="chart-wrap-tall" style="max-height:320px;display:none">
+              <canvas id="vizStatus"></canvas>
+            </div>
+
+            <!-- Legend summary below chart -->
+            <div class="chart-legend-row" id="chart-legend">
+              <div class="cl-item cl-critical"><span class="cl-dot"></span> Critical: <strong id="leg-critical">0</strong></div>
+              <div class="cl-item cl-high">    <span class="cl-dot"></span> High: <strong id="leg-high">0</strong></div>
+              <div class="cl-item cl-medium">  <span class="cl-dot"></span> Medium: <strong id="leg-medium">0</strong></div>
+              <div class="cl-item cl-low">     <span class="cl-dot"></span> Low: <strong id="leg-low">0</strong></div>
+            </div>
           </div>
-          <div class="chart-wrap-tall"><canvas id="bigDonut"></canvas></div>
         </div>
-        <div class="chart-card">
-          <div class="chart-header">
-            <div class="chart-title"><i class="fa-solid fa-bars" style="color:var(--emerald)"></i> Incident Status Counts</div>
-            <span class="chart-pill">Bar</span>
+
+        <!-- RIGHT: Resolved & Critical ticket lists -->
+        <div class="viz-side-col">
+
+          <!-- Critical / Open tickets -->
+          <div class="viz-list-card viz-critical-card">
+            <div class="viz-list-header">
+              <i class="fa-solid fa-fire-flame-curved" style="color:var(--rose)"></i>
+              <span>Critical &amp; High Open</span>
+              <span class="viz-count-badge viz-badge-red" id="critical-count">0</span>
+            </div>
+            <div class="viz-list-body" id="critical-list">
+              <div class="viz-empty">No critical open tickets</div>
+            </div>
           </div>
-          <div class="chart-wrap-tall"><canvas id="bigBar"></canvas></div>
-        </div>
-        <div class="chart-card">
-          <div class="chart-header">
-            <div class="chart-title"><i class="fa-solid fa-list-ol" style="color:var(--indigo)"></i> Priority Distribution</div>
-            <span class="chart-pill">Horiz. Bar</span>
+
+          <!-- Resolved tickets -->
+          <div class="viz-list-card viz-resolved-card">
+            <div class="viz-list-header">
+              <i class="fa-solid fa-circle-check" style="color:var(--emerald)"></i>
+              <span>Resolved This Shift</span>
+              <span class="viz-count-badge viz-badge-green" id="resolved-count">0</span>
+            </div>
+            <div class="viz-list-body" id="resolved-list">
+              <div class="viz-empty">No resolved tickets</div>
+            </div>
           </div>
-          <div class="chart-wrap-tall"><canvas id="bigHBar"></canvas></div>
-        </div>
-        <div class="chart-card">
-          <div class="chart-header">
-            <div class="chart-title"><i class="fa-solid fa-chart-pie" style="color:var(--rose)"></i> Open vs Resolved</div>
-            <span class="chart-pill">Pie</span>
+
+          <!-- Monitoring tickets -->
+          <div class="viz-list-card viz-monitor-card">
+            <div class="viz-list-header">
+              <i class="fa-solid fa-eye" style="color:var(--amber)"></i>
+              <span>Under Monitoring</span>
+              <span class="viz-count-badge viz-badge-amber" id="monitor-count">0</span>
+            </div>
+            <div class="viz-list-body" id="monitor-list">
+              <div class="viz-empty">No monitoring tickets</div>
+            </div>
           </div>
-          <div class="chart-wrap-tall"><canvas id="bigPie"></canvas></div>
+
         </div>
       </div>
     </section>
@@ -553,17 +604,26 @@ else document.getElementById('trend-high').classList.replace('trend-down','trend
 
 // ── INIT ─────────────────────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded',()=>{
+  window._charts = {};
 
   // mini charts (overview)
-  makeDonut('miniDonut', true);
-  makeBar('miniBar');
-  makeGauge('miniGauge');
+  window._charts['miniDonut'] = makeDonut('miniDonut', true);
+  window._charts['miniBar']   = makeBar('miniBar');
+  window._charts['miniGauge'] = makeGauge('miniGauge');
 
-  // full charts
-  makeDonut('bigDonut', false);
-  makeBar('bigBar');
-  makeHBar('bigHBar');
-  makePie('bigPie');
+  // ── Viz section: single chart + ticket lists ──────────
+  window._charts['vizDonut']  = makeDonut('vizDonut', false);
+  window._charts['vizStatus'] = makeBar('vizStatus');
+
+  // Populate legend numbers
+  document.getElementById('leg-critical').textContent = PRI['Critical']||0;
+  document.getElementById('leg-high').textContent     = PRI['High']||0;
+  document.getElementById('leg-medium').textContent   = PRI['Medium']||0;
+  document.getElementById('leg-low').textContent      = PRI['Low']||0;
+
+  // Populate ticket side lists
+  populateVizLists();
+
 
   // render AI markdown
   try {
@@ -592,7 +652,202 @@ window.addEventListener('DOMContentLoaded',()=>{
   });
 });
 
-// ── FILTER ───────────────────────────────────────────────────────────────────
+// ── LIVE AUTO-REFRESH ────────────────────────────────────────────────────────
+const REFRESH_INTERVAL = 30000; // 30 seconds — stats only
+let refreshTimer  = null;
+let isRefreshing  = false;
+
+function showRefreshIndicator(msg, colour) {
+  const el = document.getElementById('refresh-indicator');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.color = colour;
+  el.style.opacity = '1';
+  setTimeout(() => { el.style.opacity = '0'; }, 2500);
+}
+
+function applyData(data) {
+  // ── KPI values ──────────────────────────────────────────
+  const high = (data.priority_counts['Critical']||0) + (data.priority_counts['High']||0);
+  const kpiHigh = document.getElementById('kpi-high');
+  if (kpiHigh) kpiHigh.textContent = high;
+
+  // Open / Resolved / Total KPI cards
+  document.querySelectorAll('.kpi-amber .kpi-val').forEach(el => el.textContent = data.open_count);
+  document.querySelectorAll('.kpi-green .kpi-val').forEach(el => el.textContent  = data.resolved_count);
+  document.querySelectorAll('.kpi-violet .kpi-val').forEach(el => el.textContent = data.total_records);
+  document.querySelectorAll('.kpi-indigo .kpi-val').forEach(el => el.textContent = data.duplicates ? data.duplicates.length : el.textContent);
+
+  // ── Sidebar stats ────────────────────────────────────────
+  const ns = document.querySelectorAll('.nav-stat-num');
+  if (ns[0]) ns[0].textContent = data.open_count;
+  if (ns[1]) ns[1].textContent = data.resolved_count;
+  if (ns[2]) ns[2].textContent = data.monitoring_count;
+  if (ns[3]) ns[3].textContent = data.discord_count;
+
+  // ── Timestamp ────────────────────────────────────────────
+  const tsMeta = document.querySelector('.dash-hero-meta strong');
+  if (tsMeta) tsMeta.textContent = data.timestamp;
+
+  // ── Ticket table ─────────────────────────────────────────
+  const tbody = document.querySelector('#ticketsTable tbody');
+  if (tbody && data.tickets_list && data.tickets_list.length > 0) {
+    // Save current filter state before rebuilding
+    const savedQ  = document.getElementById('ticketSearch')?.value  || '';
+    const savedSt = document.getElementById('statusFilter')?.value  || '';
+    const savedPr = document.getElementById('priorityFilter')?.value || '';
+
+    tbody.innerHTML = data.tickets_list.map(t => {
+      const sc = t.status.toLowerCase();
+      const pc = t.priority.toLowerCase();
+      return `<tr class="ticket-row" data-status="${t.status}" data-priority="${t.priority}">
+        <td><span class="tid">#${t.ticket_id}</span></td>
+        <td class="summary-cell"><span>${t.summary}</span></td>
+        <td><span class="badge badge-${pc}">${t.priority}</span></td>
+        <td><span class="status-pill sp-${sc}"><span class="status-dot"></span>${t.status}</span></td>
+        <td style="font-family:'JetBrains Mono',monospace;font-size:.8rem;color:var(--txt-3)">${t.created}</td>
+        <td><div class="a-chip">
+          <div class="a-avatar">${t.assignee.avatar}</div>
+          <div><div class="a-name">${t.assignee.name}</div>
+          <div style="font-size:.72rem;color:var(--txt-3)">${t.assignee.role}</div></div>
+        </div></td>
+      </tr>`;
+    }).join('');
+
+    // Restore filter state after rebuild
+    if (savedQ)  document.getElementById('ticketSearch').value   = savedQ;
+    if (savedSt) document.getElementById('statusFilter').value   = savedSt;
+    if (savedPr) document.getElementById('priorityFilter').value = savedPr;
+    if (savedQ || savedSt || savedPr) filterTickets();
+  }
+
+  // ── Charts ───────────────────────────────────────────────
+  if (window._charts) {
+    ['miniDonut','bigDonut'].forEach(id => {
+      const ch = window._charts[id];
+      if (!ch) return;
+      const labels = Object.keys(data.priority_counts).filter(k => data.priority_counts[k] > 0);
+      ch.data.labels = labels;
+      ch.data.datasets[0].data = labels.map(k => data.priority_counts[k]);
+      ch.update('active');
+    });
+    ['miniBar','bigBar'].forEach(id => {
+      const ch = window._charts[id];
+      if (!ch) return;
+      ch.data.labels = Object.keys(data.status_counts);
+      ch.data.datasets[0].data = Object.values(data.status_counts);
+      ch.update('active');
+    });
+  }
+
+  // ── AI Report text (only present on full refresh) ────────
+  if (data.handover) {
+    const reportEl = document.getElementById('report-output');
+    if (reportEl) {
+      try { reportEl.innerHTML = marked.parse(data.handover); } catch(e) {}
+    }
+  }
+}
+
+// ── Quick stats refresh (no Gemini call) ─────────────────
+async function pollRefresh() {
+  if (isRefreshing) return;
+  isRefreshing = true;
+  showRefreshIndicator('↻ Refreshing…', '#06e6ff');
+  try {
+    const res  = await fetch('/refresh');
+    if (!res.ok) { isRefreshing = false; return; }
+    const data = await res.json();
+    if (data.error) { showRefreshIndicator('⚠ ' + data.error, '#f43f5e'); isRefreshing = false; return; }
+    applyData(data);
+    showRefreshIndicator('✓ Stats updated', '#10b981');
+  } catch(e) {
+    showRefreshIndicator('⚠ Refresh failed', '#f43f5e');
+  }
+  isRefreshing = false;
+}
+
+// ── Full report refresh (re-runs Gemini) ─────────────────
+async function refreshFullReport() {
+  if (isRefreshing) return;
+  isRefreshing = true;
+  showRefreshIndicator('⏳ Regenerating report…', '#f59e0b');
+  const btn = document.getElementById('full-refresh-btn');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Generating…'; }
+
+  try {
+    const res  = await fetch('/refresh-report');
+    if (!res.ok) { isRefreshing = false; return; }
+    const data = await res.json();
+    if (data.error) { showRefreshIndicator('⚠ ' + data.error, '#f43f5e'); isRefreshing = false; return; }
+    applyData(data);
+    showRefreshIndicator('✓ Report regenerated!', '#10b981');
+  } catch(e) {
+    showRefreshIndicator('⚠ Failed', '#f43f5e');
+  }
+  if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Regenerate'; }
+  isRefreshing = false;
+}
+
+function startAutoRefresh() { refreshTimer = setInterval(pollRefresh, REFRESH_INTERVAL); }
+function stopAutoRefresh()  { if (refreshTimer) clearInterval(refreshTimer); }
+// Start polling after 30 seconds — let initial page values render first
+setTimeout(startAutoRefresh, REFRESH_INTERVAL);
+
+// ── VIZ SECTION HELPERS ──────────────────────────────────────────────────────
+const TICKETS_DATA = {{ tickets_list | tojson | safe }};
+
+function makeTicketRow(t) {
+  const pc = t.priority.toLowerCase();
+  return `<div class="viz-ticket-row">
+    <span class="tid" style="font-size:.72rem">#${t.ticket_id}</span>
+    <span class="viz-row-summary">${t.summary}</span>
+    <span class="badge badge-${pc}">${t.priority}</span>
+  </div>`;
+}
+
+function populateVizLists() {
+  const critical = TICKETS_DATA.filter(t =>
+    (t.priority==='Critical'||t.priority==='High') && t.status==='Open');
+  const resolved = TICKETS_DATA.filter(t => t.status==='Resolved');
+  const monitor  = TICKETS_DATA.filter(t => t.status==='Monitoring');
+
+  document.getElementById('critical-count').textContent = critical.length;
+  document.getElementById('resolved-count').textContent = resolved.length;
+  document.getElementById('monitor-count').textContent  = monitor.length;
+
+  const critEl = document.getElementById('critical-list');
+  const resEl  = document.getElementById('resolved-list');
+  const monEl  = document.getElementById('monitor-list');
+
+  critEl.innerHTML = critical.length
+    ? critical.map(makeTicketRow).join('')
+    : '<div class="viz-empty">No critical open tickets ✓</div>';
+  resEl.innerHTML  = resolved.length
+    ? resolved.map(makeTicketRow).join('')
+    : '<div class="viz-empty">No resolved tickets yet</div>';
+  monEl.innerHTML  = monitor.length
+    ? monitor.map(makeTicketRow).join('')
+    : '<div class="viz-empty">No monitoring tickets</div>';
+}
+
+function switchChart(type, btn) {
+  document.querySelectorAll('.viz-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const donutWrap  = document.getElementById('viz-donut-wrap');
+  const statusWrap = document.getElementById('viz-status-wrap');
+  const legend     = document.getElementById('chart-legend');
+  if (type === 'donut') {
+    donutWrap.style.display  = 'block';
+    statusWrap.style.display = 'none';
+    legend.style.display     = 'flex';
+  } else {
+    donutWrap.style.display  = 'none';
+    statusWrap.style.display = 'block';
+    legend.style.display     = 'none';
+  }
+}
+
 function filterTickets(){
   const q  = document.getElementById('ticketSearch').value.toLowerCase();
   const st = document.getElementById('statusFilter').value;
@@ -603,7 +858,6 @@ function filterTickets(){
             && (!pr || row.dataset.priority === pr);
     row.style.display = ok ? '' : 'none';
   });
-}
-</script>
+}</script>
 </body>
 </html>

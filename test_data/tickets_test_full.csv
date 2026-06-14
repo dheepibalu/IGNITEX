@@ -9,3 +9,4 @@ ticket_id,status,priority,summary,created
 108,Monitoring,Medium,Server memory usage above 85 percent threshold,11:20
 109,Resolved,Low,Email template rendering bug resolved,08:30
 110,Open,Critical,Database primary node unresponsive,11:45
+111,Open,Critical,Database connection failed,11:50
